@@ -115,8 +115,8 @@ def open_upi_counters(event=0x02, umask=0x0f):
     fds = []
     config = event | (umask << 8)
     intel_patterns = [
-        ("/sys/bus/event_source/devices/uncore_upi_*", event, umask, 8),
-        ("/sys/bus/event_source/devices/uncore_qpi_*", 0x02, 0x08, 8),  # TxL_FLITS.ALL_DATA
+        ("/sys/bus/event_source/devices/uncore_upi_*", 0x02, 0x0f, 8),
+        ("/sys/bus/event_source/devices/uncore_qpi_*", 0x02, 0x0f, 8),  # TxL_FLITS.ALL_DATA
     ]
     for pattern, ev_code, umask_code, bytes_per_beat in intel_patterns:
         config = ev_code | (umask_code << 8)
@@ -131,7 +131,7 @@ def open_upi_counters(event=0x02, umask=0x0f):
             except (OSError, ValueError, IndexError):
                 continue
 
-    # 2. AMD Data Fabric Inter-Socket Infinity Fabric (32 bytes per beat)
+    # 2. AMD Data Fabric Inter-Socket Infinity Fabric (32 bytes per beat) #modprobe amd_uncore
     df_dev = "/sys/bus/event_source/devices/amd_df"
     if os.path.isdir(df_dev):
         try:
@@ -567,7 +567,7 @@ def remove_dot_suffix(s):
 def get_delta(curr, prev):
     if curr >= prev:
         return curr - prev
-    return 0
+    return curr
 
 def get_val3_ptr(val):
     if val < 1000:
