@@ -9,6 +9,7 @@ import struct
 import fcntl
 import sys
 import signal
+import subprocess
 from pathlib import Path
 
 RED = "\033[31m"
@@ -647,6 +648,12 @@ def main():
         help="Output log file"
     )
 
+    parser.add_argument(
+        "--worker",
+        action="store_true",
+        help=argparse.SUPPRESS
+    )
+
     args = parser.parse_args()
 
     rows = 0
@@ -667,15 +674,17 @@ def main():
 
     lock_handle = acquire_runlock("/tmp/tcpstats.lock")
     if not lock_handle:
+        print("another instance is running")
+        sys.stdout.flush()
         sys.exit(1)
 
-    if args.log:
-        log_file = open(args.log, 'a', buffering=1)
-        if os.fork() > 0:
-            log_file.close()
-            sys.exit(0)
-        sys.stdout = log_file
-        sys.stderr = log_file
+    if args.log and not args.worker:
+        os.environ["PYTHONUNBUFFERED"] = "1"
+        cmd = [sys.executable] + sys.argv + ["--worker"]
+        with open(args.log, "a", buffering=1) as log_file:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
+        print("started")
+        sys.exit(0)
 
     # Ignore SIGHUP (Unix/macOS only)
     if hasattr(signal, 'SIGHUP'):
