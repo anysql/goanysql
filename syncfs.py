@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import signal
 import subprocess
+from pathlib import Path
 
 def acquire_runlock(lock_path="/tmp/syncfs.lock"):
   # 必须保持文件句柄在程序运行期间一直打开，否则关闭或被垃圾回收会自动释放锁
@@ -94,6 +95,7 @@ def main():
     syncfs_time = start_time
     autoload_path = os.path.abspath(__file__)
     autoload_mtime = os.path.getmtime(autoload_path)
+    stop_file_path = Path("syncfs.suspend")
 
     try:
         while args.count <= 0 or loop_count < args.count:
@@ -114,6 +116,10 @@ def main():
             loop_count += 1
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+            if stop_file_path.is_file():
+                print(f"{timestamp} sync and drop cache suspended")
+                continue
+
             runcmd_time = time.time()
             try:
                 subprocess.run(["sync"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -123,7 +129,6 @@ def main():
                 print(f"{timestamp} sync failed: {e}")
             except FileNotFoundError as e:
                 print(f"{timestamp} sync failed: {e}")
-
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
             runcmd_time = time.time()
