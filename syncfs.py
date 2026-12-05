@@ -95,7 +95,15 @@ def main():
     syncfs_time = start_time
     autoload_path = os.path.abspath(__file__)
     autoload_mtime = os.path.getmtime(autoload_path)
-    stop_file_path = Path("syncfs.suspend")
+    suspend_file_path = Path("syncfs.suspend")
+    stop_file_path = Path("syncfs.stop")
+
+    try:
+        subprocess.run(["sysctl", "-w", "vm.drop_caches=4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except subprocess.CalledProcessError:
+        pass
+    except FileNotFoundError:
+        pass
 
     try:
         while args.count <= 0 or loop_count < args.count:
@@ -117,6 +125,9 @@ def main():
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
             if stop_file_path.is_file():
+                stop_file_path.unlink(missing_ok=True)
+                break
+            if suspend_file_path.is_file():
                 print(f"{timestamp} sync and drop cache suspended")
                 continue
 
