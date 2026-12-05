@@ -34,7 +34,7 @@ def main():
         "-i", "--interval",
         type=int,
         default=60,
-        help="Interval in seconds (default: 10)"
+        help="Interval in seconds (default: 60)"
     )
 
     parser.add_argument(
@@ -49,6 +49,13 @@ def main():
         type=str,
         default=None,
         help="Output log file"
+    )
+
+    parser.add_argument(
+        "-d", "--drop",
+        type=int,
+        default=600,
+        help="Interval in seconds of drop cache (default: 600)"
     )
 
     parser.add_argument(
@@ -79,9 +86,12 @@ def main():
 
     if args.interval < 10:
         args.interval = 10
+    if args.drop < 300:
+        args.drop = 300
 
     loop_count = 0
     start_time = time.time()
+    syncfs_time = start_time
     autoload_path = os.path.abspath(__file__)
     autoload_mtime = os.path.getmtime(autoload_path)
 
@@ -117,14 +127,16 @@ def main():
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
             runcmd_time = time.time()
-            try:
-                subprocess.run(["sysctl", "-w", "vm.drop_caches=1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-                elapsed_time = round(time.time() - runcmd_time, 3)
-                print(f"{timestamp} drop cache done in {elapsed_time} seconds")
-            except subprocess.CalledProcessError as e:
-                print(f"{timestamp} drop cache failed: {e}")
-            except FileNotFoundError:
-                print(f"{timestamp} drop cache failed: {e}")
+            if runcmd_time - syncfs_time > args.drop:
+                try:
+                    subprocess.run(["sysctl", "-w", "vm.drop_caches=1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                    elapsed_time = round(time.time() - runcmd_time, 3)
+                    syncfs_time = runcmd_time
+                    print(f"{timestamp} drop cache done in {elapsed_time} seconds")
+                except subprocess.CalledProcessError as e:
+                    print(f"{timestamp} drop cache failed: {e}")
+                except FileNotFoundError:
+                    print(f"{timestamp} drop cache failed: {e}")
 
     except KeyboardInterrupt:
         pass
