@@ -701,9 +701,13 @@ def main():
 
     autoload_path = os.path.abspath(__file__)
     autoload_mtime = os.path.getmtime(autoload_path)
+    stop_file_path = Path("tcpstats.stop")
 
     try:
         while args.count <= 0 or loop_count < args.count:
+            if stop_file_path.is_file():
+                stop_file_path.unlink(missing_ok=True)
+                break
             current_mtime = os.path.getmtime(autoload_path)
             if current_mtime != autoload_mtime:
                 autoload_mtime = current_mtime
