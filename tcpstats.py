@@ -794,10 +794,10 @@ def main():
                     continue
                 pr, pr_ms, pw, pw_ms = prev_nvme[dev]
                 dr, dr_ms = r - pr, r_ms - pr_ms
-                if dr > 0:
+                if dr > 1000:
                     nvme_read_latency = max(nvme_read_latency, dr_ms / dr)
                 dw, dw_ms = w - pw, w_ms - pw_ms
-                if dw > 0:
+                if dw > 1000:
                     nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
 
             timestamp = time.strftime("%y%m%dT%H%M%S")
