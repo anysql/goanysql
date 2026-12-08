@@ -358,6 +358,23 @@ def get_min_free_memory_gb():
     val = round(min_free_kb / (1024 * 1024), 1)
     return remove_dot_suffix(f"{val:.1f}"[0:3])
 
+NVME_DISK_PATTERN = re.compile(r"^nvme\d+n\d+$")
+
+def get_nvme_stats(devices, phynics):
+    stats = {}
+    with open("/proc/diskstats", "r") as f:
+        for line in f:
+            fields = line.split()
+            dev_name = fields[2]
+            if (devices and dev_name in phynics) or (not devices and NVME_DISK_PATTERN.match(dev_name)):
+                stats[dev_name] = (
+                    int(fields[3]),  # reads completed
+                    int(fields[6]),  # time spent reading (ms)
+                    int(fields[7]),  # writes completed
+                    int(fields[10]),  # time spent writing (ms)
+                )
+    return stats
+
 def read_metrics(phynics, perf_fds):
     metrics = {
         "TcpExt": {},
@@ -649,6 +666,13 @@ def main():
     )
 
     parser.add_argument(
+        "-d", "--devices",
+        type=str,
+        default=None,
+        help="NICs and NVME devices list"
+    )
+
+    parser.add_argument(
         "--worker",
         action="store_true",
         help=argparse.SUPPRESS
@@ -658,13 +682,15 @@ def main():
 
     rows = 0
     phynics = get_linux_physical_nics()
+    if args.devices:
+        phynics = args.devices.split(",")
     localip = get_traffic_ip(phynics)
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2d} {:>2d} {:>2d} {:>2d} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} | {:>3d} {:>4} {:>3d} {:>4} {:>3} {:>4} | "
+    row_fmt    = ("{:<13} {:<11}| {:>2d} {:>2d} {:>2d} {:>2d} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} | {:>3d} {:>4} {:>3d} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
 
     proc_files = {
@@ -692,6 +718,7 @@ def main():
 
     perf_fds = open_upi_counters(event=0x02, umask=0x0f)
     prev = read_metrics(phynics, perf_fds)
+    prev_nvme = get_nvme_stats(args.devices, phynics)
     start_time = time.time()
     elapsed_time = 0
     loop_count = 0
@@ -726,6 +753,7 @@ def main():
             start_time = time.time()
             loop_count += 1
             curr = read_metrics(phynics, perf_fds)
+            curr_nvme = get_nvme_stats(args.devices, phynics)
 
             non_zero_recv = 0
             non_zero_send = 0
@@ -759,14 +787,27 @@ def main():
                 non_zero_recv += file_recv
                 non_zero_send += file_send
 
+            nvme_read_latency = 0.0
+            nvme_write_latency = 0.0
+            for dev, (r, r_ms, w, w_ms) in curr_nvme.items():
+                if dev not in prev_nvme:
+                    continue
+                pr, pr_ms, pw, pw_ms = prev_nvme[dev]
+                dr, dr_ms = r - pr, r_ms - pr_ms
+                if dr > 0:
+                    nvme_read_latency = max(nvme_read_latency, dr_ms / dr)
+                dw, dw_ms = w - pw, w_ms - pw_ms
+                if dw > 0:
+                    nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
+
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
-                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "Fre", "Sqz", "New", "Acp", "Arp", "Rou", "SS", "RX‰", "Rmem", "TX‰",
+                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "Fre", "Sqz", "New", "Acp", "Arp", "Rou", "SS", "Dsk", "RX‰", "Rmem", "TX‰",
                     "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp",
                     "Pct‱", "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
                 ))
-                print("-" * 209)
+                print("-" * 213)
             rows = rows + 1
 
             if not perf_fds:
@@ -837,7 +878,7 @@ def main():
                 timestamp, localip, idle_percent, iowait_percent, softirq_percent, numa_node_traffic, min_free_bytes, get_val3_ptr(time_squeeze),
                 get_val3_ptr(int(active_opens/elapsed_time)), get_val3_ptr(int(passive_opens/elapsed_time)),
                 get_val3_ptr(int(arp_table_full/elapsed_time)), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)),
-                sensor_abnormal_cnt,
+                sensor_abnormal_cnt, get_val3_ptr(int(10 * nvme_read_latency)),
                 int(1000 * non_zero_recv / (total_tcp_conns + 1)), get_byte_ptr(sock_recv_buf),
                 int(1000 * non_zero_send / (total_tcp_conns + 1)), get_byte_ptr(sock_send_buf),
                 get_val3_ptr(time_wait_conns), get_val4_ptr(total_tcp_conns),
@@ -855,6 +896,7 @@ def main():
             ))
 
             prev = curr
+            prev_nvme = curr_nvme
 
     except KeyboardInterrupt:
         pass
