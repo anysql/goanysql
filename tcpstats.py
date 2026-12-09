@@ -621,10 +621,17 @@ def get_byte_ptr(val):
     val = val / 1000
     return remove_dot_suffix(f"{val:.2f}"[0:3])+"G"
 
-def get_color_pct(pct, pstr):
-    if pct < 10.0:
+def get_color_pct(mark1, mark2, pct, pstr):
+    if pct < mark1:
         return GREEN+pstr+RESET
-    if pct < 100.0:
+    if pct < mark2:
+        return YELLOW+pstr+RESET
+    return RED+pstr+RESET
+
+def get_color_free(mark1, mark2, pct, pstr):
+    if pct > mark2:
+        return GREEN+pstr+RESET
+    if pct > mark1:
         return YELLOW+pstr+RESET
     return RED+pstr+RESET
 
@@ -633,7 +640,7 @@ def get_pct_str(delta, base):
         return "0.00"
     pct = (delta / base) * 10000
     pstr = remove_dot_suffix(f"{pct:.2f}"[0:4])
-    return get_color_pct(pct, pstr.rjust(4,' '))
+    return get_color_pct(10.0, 100.0, pct, pstr.rjust(4,' '))
 
 def get_jiltertime(val, hz):
     tim = (1 * val) / hz
@@ -690,7 +697,7 @@ def main():
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
     header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2d} {:>2d} {:>2d} {:>2d} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} | {:>3d} {:>4} {:>3d} {:>4} {:>3} {:>4} | "
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
 
     proc_files = {
@@ -804,8 +811,8 @@ def main():
             if rows % 20 == 0:
                 print(header_fmt.format(
                     timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "Fre", "Sqz", "New", "Acp", "Arp", "Rou", "SS", "Dsk", "RX‰", "Rmem", "TX‰",
-                    "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp",
-                    "Pct‱", "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
+                    "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
+                    "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
                 ))
                 print("-" * 213)
             rows = rows + 1
@@ -875,12 +882,20 @@ def main():
 
             #timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
             print(row_fmt.format(
-                timestamp, localip, idle_percent, iowait_percent, softirq_percent, numa_node_traffic, min_free_bytes, get_val3_ptr(time_squeeze),
+                timestamp, localip,
+                get_color_free(20, 40, idle_percent, get_val3_ptr(idle_percent).rjust(2, ' ')),
+                get_color_pct(25, 50, iowait_percent, get_val3_ptr(iowait_percent).rjust(2, ' ')),
+                get_color_pct(10, 20, softirq_percent, get_val3_ptr(softirq_percent).rjust(2, ' ')),
+                numa_node_traffic, min_free_bytes,
+                get_color_pct(50, 500, time_squeeze/elapsed_time, get_val3_ptr(time_squeeze).rjust(3, ' ')),
                 get_val3_ptr(int(active_opens/elapsed_time)), get_val3_ptr(int(passive_opens/elapsed_time)),
-                get_val3_ptr(int(arp_table_full/elapsed_time)), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)),
-                sensor_abnormal_cnt, get_val3_ptr(int(10 * nvme_read_latency)),
-                int(1000 * non_zero_recv / (total_tcp_conns + 1)), get_byte_ptr(sock_recv_buf),
-                int(1000 * non_zero_send / (total_tcp_conns + 1)), get_byte_ptr(sock_send_buf),
+                get_color_pct(10, 100, int(arp_table_full/elapsed_time), get_val3_ptr(int(arp_table_full/elapsed_time)).rjust(3, ' ')), 
+                get_color_pct(100, 1000, int((rtcache_in_slow + rtcache_out_slow)/elapsed_time), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)).rjust(3, ' ')),
+                sensor_abnormal_cnt, get_color_pct(10, 100, 10 * nvme_read_latency, get_val3_ptr(int(10 * nvme_read_latency)).rjust(3, ' ')),
+                get_color_pct(10, 100, int(1000 * non_zero_recv / (total_tcp_conns + 1)), get_val3_ptr(int(1000 * non_zero_recv / (total_tcp_conns + 1))).rjust(3, ' ')), 
+                get_color_pct(2097152, 20971520, sock_recv_buf, get_byte_ptr(sock_recv_buf).rjust(4, ' ')),
+                get_color_pct(10, 100, int(1000 * non_zero_send / (total_tcp_conns + 1)), get_val3_ptr(int(1000 * non_zero_send / (total_tcp_conns + 1))).rjust(3, ' ')),
+                get_color_pct(20971520, 209715200, sock_send_buf, get_byte_ptr(sock_send_buf).rjust(4, ' ')),
                 get_val3_ptr(time_wait_conns), get_val4_ptr(total_tcp_conns),
                 get_jiltertime(trans_wait_time, cpuhz), get_jiltertime(trans_wait_maxt, cpuhz), get_jiltertime(probe_wait_time, cpuhz),
                 get_val4_ptr(int(out_delta/elapsed_time)), get_byte_ptr(int(nic_tx_byte/elapsed_time)),
