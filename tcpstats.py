@@ -183,7 +183,9 @@ def read_perf_counters(fds):
 
 def acquire_runlock(lock_path="/tmp/tcpstats.lock"):
   # 必须保持文件句柄在程序运行期间一直打开，否则关闭或被垃圾回收会自动释放锁
-  lock_file = open(lock_path, "w")
+  # lock_file = open(lock_path, "w")
+  lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+  lock_file = os.fdopen(lock_fd, "r+")
   try:
     if os.name == "nt":  # Windows 系统
       import msvcrt
@@ -326,17 +328,25 @@ def parse_tcp_proc_file(filepath):
             except (ValueError, IndexError):
                 continue
 
-def _read_memfree_kb(file_path):
+def _read_memfree_pct(file_path):
     """從指定的 meminfo 檔案中提取 MemFree (單位: KB)"""
     if not os.path.exists(file_path):
         return None
+
+    mem_free = 0
+    mem_total = 0
     with open(file_path, "r") as f:
         for line in f:
             if "MemFree:" in line:
                 match = re.search(r"MemFree:\s+(\d+)\s+kB", line)
                 if match:
-                    return int(match.group(1))
-    return None
+                    mem_free = int(match.group(1))
+            if "MemTotal:" in line:
+                match = re.search(r"MemTotal:\s+(\d+)\s+kB", line)
+                if match:
+                    mem_total = int(match.group(1))
+
+    return int(100 * mem_free/(mem_total+1))
 
 
 def get_min_free_memory_gb():
@@ -345,18 +355,17 @@ def get_min_free_memory_gb():
 
     numa_frees = []
     for path in node_files:
-        free_kb = _read_memfree_kb(path)
+        free_kb = _read_memfree_pct(path)
         if free_kb is not None:
             numa_frees.append(free_kb)
 
     # 若有偵測到 NUMA 節點，取最小值；否則讀取系統整體的 /proc/meminfo
     if numa_frees:
-        min_free_kb = min(numa_frees)
+        min_free_pct = min(numa_frees)
     else:
-        min_free_kb = _read_memfree_kb("/proc/meminfo") or 0
+        min_free_pct = _read_memfree_pct("/proc/meminfo") or 0
 
-    val = round(min_free_kb / (1024 * 1024), 1)
-    return remove_dot_suffix(f"{val:.1f}"[0:3])
+    return min_free_pct
 
 NVME_DISK_PATTERN = re.compile(r"^nvme\d+n\d+$")
 
@@ -695,9 +704,9 @@ def main():
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>3} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
 
     proc_files = {
@@ -810,11 +819,11 @@ def main():
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
-                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "Fre", "Sqz", "New", "Acp", "Arp", "Rou", "SS", "Dsk", "RX‰", "Rmem", "TX‰",
+                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "New", "Acp", "Arp", "Rou", "SS", "Dsk", "RX‰", "Rmem", "TX‰",
                     "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
                     "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
                 ))
-                print("-" * 213)
+                print("-" * 212)
             rows = rows + 1
 
             if not perf_fds:
@@ -823,7 +832,7 @@ def main():
                 numa_node_traffic = int(100 * (numa_fault_all - numa_fault_local) / (numa_fault_all+100)) if numa_fault_all > 0 else 0
             else:
                 numa_node_traffic = int(get_delta(curr["NumaNodeTraffic"], prev["NumaNodeTraffic"]) / (1024 * 1024 * 1024) / elapsed_time)
-            min_free_bytes = get_min_free_memory_gb()
+            min_free_pct = get_min_free_memory_gb()
 
             out_delta = get_delta(curr["OutSegs"], prev["OutSegs"])
             in_delta = get_delta(curr["InSegs"], prev["InSegs"])
@@ -886,7 +895,8 @@ def main():
                 get_color_free(20, 40, idle_percent, get_val3_ptr(idle_percent).rjust(2, ' ')),
                 get_color_pct(25, 50, iowait_percent, get_val3_ptr(iowait_percent).rjust(2, ' ')),
                 get_color_pct(10, 20, softirq_percent, get_val3_ptr(softirq_percent).rjust(2, ' ')),
-                numa_node_traffic, min_free_bytes,
+                numa_node_traffic, 
+                get_color_free(10, 50, min_free_pct, get_val3_ptr(min_free_pct).rjust(2, ' ')),
                 get_color_pct(50, 500, time_squeeze/elapsed_time, get_val3_ptr(time_squeeze).rjust(3, ' ')),
                 get_val3_ptr(int(active_opens/elapsed_time)), get_val3_ptr(int(passive_opens/elapsed_time)),
                 get_color_pct(10, 100, int(arp_table_full/elapsed_time), get_val3_ptr(int(arp_table_full/elapsed_time)).rjust(3, ' ')), 
