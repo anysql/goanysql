@@ -453,20 +453,16 @@ def read_metrics(phynics, perf_fds):
     try:
         with open('/proc/stat', 'r') as f:
             for line in f:
-                if line.startswith('cpu'):
-                    if line.startswith('cpu '):
-                        continue
+                if line.startswith('cpu '):
                     # Split fields and convert to integers, skipping the string label 'cpu'
                     fields = [int(x) for x in line.split()[1:]]
                     # In /proc/stat columns:
                     # 0:user, 1:nice, 2:system, 3:idle, 4:iowait, 5:irq, 6:softirq, 7:steal...
-                    single_cpu_time = sum(fields)
-                    # filter non idle cpus in numa binding case
-                    if int(1000 * fields[3] / (single_cpu_time + 1)) < 975:
-                        idle_cpu_time += fields[3] # idle
-                        iowait_cpu_time += fields[4] # iowait
-                        softirq_cpu_time += fields[6] # softirq
-                        total_cpu_time += single_cpu_time
+                    idle_cpu_time = fields[3] # idle
+                    iowait_cpu_time = fields[4] # iowait
+                    softirq_cpu_time = fields[6] # softirq
+                    total_cpu_time = sum(fields)
+                    break
     except FileNotFoundError:
         pass
     metrics["TotalCPUTime"] = total_cpu_time
