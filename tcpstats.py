@@ -462,7 +462,7 @@ def read_metrics(phynics, perf_fds):
                     # 0:user, 1:nice, 2:system, 3:idle, 4:iowait, 5:irq, 6:softirq, 7:steal...
                     single_cpu_time = sum(fields)
                     # filter non idle cpus in numa binding case
-                    if int(1000 * fields[3] / (single_cpu_time + 1)) < 990:
+                    if int(1000 * fields[3] / (single_cpu_time + 1)) < 975:
                         idle_cpu_time += fields[3] # idle
                         iowait_cpu_time += fields[4] # iowait
                         softirq_cpu_time += fields[6] # softirq
