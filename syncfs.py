@@ -1,5 +1,7 @@
 import time
 import sys
+import glob
+import re
 import os
 import argparse
 import fcntl
@@ -26,6 +28,45 @@ def acquire_runlock(lock_path="/tmp/syncfs.lock"):
     lock_file.close()
     return None
 
+def _read_memfree_pct(file_path):
+    """從指定的 meminfo 檔案中提取 MemFree (單位: KB)"""
+    if not os.path.exists(file_path):
+        return None
+
+    mem_free = 0
+    mem_total = 0
+    with open(file_path, "r") as f:
+        for line in f:
+            if "MemFree:" in line:
+                match = re.search(r"MemFree:\s+(\d+)\s+kB", line)
+                if match:
+                    mem_free = int(match.group(1))
+            if "MemTotal:" in line:
+                match = re.search(r"MemTotal:\s+(\d+)\s+kB", line)
+                if match:
+                    mem_total = int(match.group(1))
+
+    return int(100 * mem_free/(mem_total+1))
+
+
+def get_free_memory_pct():
+    """獲取 NUMA 節點中最小的 MemFree，若不支援 NUMA 則回傳系統 MemFree (單位: GB)"""
+    node_files = glob.glob("/sys/devices/system/node/node[0-9]*/meminfo")
+
+    numa_frees = []
+    for path in node_files:
+        free_kb = _read_memfree_pct(path)
+        if free_kb is not None:
+            numa_frees.append(free_kb)
+
+    # 若有偵測到 NUMA 節點，取最小值；否則讀取系統整體的 /proc/meminfo
+    if numa_frees:
+        min_free_pct = min(numa_frees)
+    else:
+        min_free_pct = _read_memfree_pct("/proc/meminfo") or 0
+
+    return min_free_pct
+
 def main():
     parser = argparse.ArgumentParser(
         description="SyncFS Command Line Arguments."
@@ -34,8 +75,8 @@ def main():
     parser.add_argument(
         "-i", "--interval",
         type=int,
-        default=60,
-        help="Interval in seconds (default: 60)"
+        default=20,
+        help="Interval in seconds (default: 20)"
     )
 
     parser.add_argument(
@@ -141,9 +182,10 @@ def main():
             except FileNotFoundError as e:
                 print(f"{timestamp} sync failed: {e}")
 
+            min_free_pct = get_free_memory_pct()
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
             runcmd_time = time.time()
-            if runcmd_time - syncfs_time > args.drop:
+            if min_free_pct < 20 or runcmd_time - syncfs_time > args.drop:
                 try:
                     subprocess.run(["sysctl", "-w", "vm.drop_caches=1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
                     elapsed_time = round(time.time() - runcmd_time, 3)
