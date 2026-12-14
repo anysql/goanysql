@@ -384,6 +384,27 @@ def get_nvme_stats(devices, phynics):
                 )
     return stats
 
+def get_cpu_stats():
+    stats = {}
+    try:
+        with open('/proc/stat', 'r') as f:
+            for line in f:
+                if line.startswith('cpu'):
+                    if line.startswith('cpu '):
+                        continue
+                    # Split fields and convert to integers, skipping the string label 'cpu'
+                    rawfld = line.split()
+                    fields = [int(x) for x in rawfld[1:]]
+                    stats[rawfld[0]] = (
+                        fields[3], # idle
+                        fields[4], # iowait
+                        fields[6], # softirq
+                        sum(fields)
+                    )
+    except FileNotFoundError:
+        pass
+    return stats
+
 def read_metrics(phynics, perf_fds):
     metrics = {
         "TcpExt": {},
@@ -446,29 +467,29 @@ def read_metrics(phynics, perf_fds):
         pass
     metrics["TimeSqueeze"] = total_time_squeeze
 
-    total_cpu_time = 0
-    idle_cpu_time = 0
-    iowait_cpu_time = 0
-    softirq_cpu_time = 0
-    try:
-        with open('/proc/stat', 'r') as f:
-            for line in f:
-                if line.startswith('cpu '):
-                    # Split fields and convert to integers, skipping the string label 'cpu'
-                    fields = [int(x) for x in line.split()[1:]]
-                    # In /proc/stat columns:
-                    # 0:user, 1:nice, 2:system, 3:idle, 4:iowait, 5:irq, 6:softirq, 7:steal...
-                    idle_cpu_time = fields[3] # idle
-                    iowait_cpu_time = fields[4] # iowait
-                    softirq_cpu_time = fields[6] # softirq
-                    total_cpu_time = sum(fields)
-                    break
-    except FileNotFoundError:
-        pass
-    metrics["TotalCPUTime"] = total_cpu_time
-    metrics["IdleCPUTime"] = idle_cpu_time
-    metrics["IoWaitCPUTime"] = iowait_cpu_time
-    metrics["SoftIrqCPUTime"] = softirq_cpu_time
+    #total_cpu_time = 0
+    #idle_cpu_time = 0
+    #iowait_cpu_time = 0
+    #softirq_cpu_time = 0
+    #try:
+    #    with open('/proc/stat', 'r') as f:
+    #        for line in f:
+    #            if line.startswith('cpu '):
+    #                # Split fields and convert to integers, skipping the string label 'cpu'
+    #                fields = [int(x) for x in line.split()[1:]]
+    #                # In /proc/stat columns:
+    #                # 0:user, 1:nice, 2:system, 3:idle, 4:iowait, 5:irq, 6:softirq, 7:steal...
+    #                idle_cpu_time = fields[3] # idle
+    #                iowait_cpu_time = fields[4] # iowait
+    #                softirq_cpu_time = fields[6] # softirq
+    #                total_cpu_time = sum(fields)
+    #                break
+    #except FileNotFoundError:
+    #    pass
+    #metrics["TotalCPUTime"] = total_cpu_time
+    #metrics["IdleCPUTime"] = idle_cpu_time
+    #metrics["IoWaitCPUTime"] = iowait_cpu_time
+    #metrics["SoftIrqCPUTime"] = softirq_cpu_time
 
     # Automatically fetches and iterates through all available interfaces
     nic_rx_pkts = 0
@@ -735,6 +756,7 @@ def main():
     perf_fds = open_upi_counters(event=0x02, umask=0x0f)
     prev = read_metrics(phynics, perf_fds)
     prev_nvme = get_nvme_stats(args.devices, phynics)
+    prev_cpus = get_cpu_stats()
     start_time = time.time()
     elapsed_time = 0
     loop_count = 0
@@ -770,6 +792,7 @@ def main():
             loop_count += 1
             curr = read_metrics(phynics, perf_fds)
             curr_nvme = get_nvme_stats(args.devices, phynics)
+            curr_cpus = get_cpu_stats()
 
             non_zero_recv = 0
             non_zero_send = 0
@@ -816,6 +839,25 @@ def main():
                 if dw > 100:
                     nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
 
+            all_cpu_idle = 99
+            all_cpu_iowait = 0
+            all_cpu_softirq = 0
+            all_cpu_allcpu = 99
+            for coreid, (idle, iowait, softirq, allcpu) in curr_cpus.items():
+                if coreid not in prev_cpus:
+                    continue
+                pidle, piowait, psoftirq, pallcpu = prev_cpus[coreid]
+                didle, diowait, dsoftirq, dallcpu = idle - pidle, iowait - piowait, softirq - psoftirq, allcpu - pallcpu
+                if 1000 * didle / (dallcpu + 1) >= 990:
+                    continue
+                all_cpu_idle += didle
+                all_cpu_iowait += diowait
+                all_cpu_softirq += dsoftirq
+                all_cpu_allcpu += dallcpu
+            idle_percent = int(100 * all_cpu_idle / (all_cpu_allcpu + 1))
+            iowait_percent = int(100 * all_cpu_iowait / (all_cpu_allcpu + 1))
+            softirq_percent = int(100 * all_cpu_softirq / (all_cpu_allcpu + 1))
+
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
@@ -849,13 +891,13 @@ def main():
             time_squeeze  = get_delta(curr["TimeSqueeze"], prev["TimeSqueeze"])
             active_opens  = get_delta(curr["ActiveOpens"], prev["ActiveOpens"])
             passive_opens = get_delta(curr["PassiveOpens"], prev["PassiveOpens"])
-            total_cpu_time = get_delta(curr["TotalCPUTime"], prev["TotalCPUTime"])
-            idle_cpu_time = get_delta(curr["IdleCPUTime"], prev["IdleCPUTime"])
-            iowait_cpu_time = get_delta(curr["IoWaitCPUTime"], prev["IoWaitCPUTime"])
-            softirq_cpu_time = get_delta(curr["SoftIrqCPUTime"], prev["SoftIrqCPUTime"])
-            idle_percent = int((idle_cpu_time / (total_cpu_time + 1)) * 100)
-            iowait_percent = int((iowait_cpu_time / (total_cpu_time + 1)) * 100)
-            softirq_percent = int((softirq_cpu_time / (total_cpu_time + 1)) * 100)
+            #total_cpu_time = get_delta(curr["TotalCPUTime"], prev["TotalCPUTime"])
+            #idle_cpu_time = get_delta(curr["IdleCPUTime"], prev["IdleCPUTime"])
+            #iowait_cpu_time = get_delta(curr["IoWaitCPUTime"], prev["IoWaitCPUTime"])
+            #softirq_cpu_time = get_delta(curr["SoftIrqCPUTime"], prev["SoftIrqCPUTime"])
+            #idle_percent = int((idle_cpu_time / (total_cpu_time + 1)) * 100)
+            #iowait_percent = int((iowait_cpu_time / (total_cpu_time + 1)) * 100)
+            #softirq_percent = int((softirq_cpu_time / (total_cpu_time + 1)) * 100)
 
             tcp_ext_curr = curr["TcpExt"]
             tcp_ext_prev = prev["TcpExt"]
@@ -924,6 +966,7 @@ def main():
 
             prev = curr
             prev_nvme = curr_nvme
+            prev_cpus = curr_cpus
 
     except KeyboardInterrupt:
         pass
