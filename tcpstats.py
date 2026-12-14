@@ -848,7 +848,9 @@ def main():
                     continue
                 pidle, piowait, psoftirq, pallcpu = prev_cpus[coreid]
                 didle, diowait, dsoftirq, dallcpu = idle - pidle, iowait - piowait, softirq - psoftirq, allcpu - pallcpu
-                if 1000 * didle / (dallcpu + 1) >= 990:
+                if min(didle, diowait, dsoftirq, dallcpu) < 0:
+                    continue
+                if dallcpu <= 0 or 1000 * didle / dallcpu >= 990:
                     continue
                 all_cpu_idle += didle
                 all_cpu_iowait += diowait
