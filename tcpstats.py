@@ -839,10 +839,10 @@ def main():
                 if dw > 100:
                     nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
 
-            all_cpu_idle = 99
+            all_cpu_idle = 0
             all_cpu_iowait = 0
             all_cpu_softirq = 0
-            all_cpu_allcpu = 99
+            all_cpu_allcpu = 0
             for coreid, (idle, iowait, softirq, allcpu) in curr_cpus.items():
                 if coreid not in prev_cpus:
                     continue
@@ -854,9 +854,9 @@ def main():
                 all_cpu_iowait += diowait
                 all_cpu_softirq += dsoftirq
                 all_cpu_allcpu += dallcpu
-            idle_percent = int(100 * all_cpu_idle / (all_cpu_allcpu + 1))
-            iowait_percent = int(100 * all_cpu_iowait / (all_cpu_allcpu + 1))
-            softirq_percent = int(100 * all_cpu_softirq / (all_cpu_allcpu + 1))
+            idle_percent = int(100 * all_cpu_idle / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 99
+            iowait_percent = int(100 * all_cpu_iowait / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 0
+            softirq_percent = int(100 * all_cpu_softirq / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 0
 
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
