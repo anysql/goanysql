@@ -854,9 +854,9 @@ def main():
                 all_cpu_iowait += diowait
                 all_cpu_softirq += dsoftirq
                 all_cpu_allcpu += dallcpu
-            idle_percent = int(100 * all_cpu_idle / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 99
-            iowait_percent = int(100 * all_cpu_iowait / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 0
-            softirq_percent = int(100 * all_cpu_softirq / (all_cpu_allcpu + 1)) if all_cpu_allcpu > 0 else 0
+            idle_percent = int(100 * all_cpu_idle / all_cpu_allcpu) if all_cpu_allcpu > 0 else 99
+            iowait_percent = int(100 * all_cpu_iowait / all_cpu_allcpu) if all_cpu_allcpu > 0 else 0
+            softirq_percent = int(100 * all_cpu_softirq / all_cpu_allcpu) if all_cpu_allcpu > 0 else 0
 
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
