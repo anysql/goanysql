@@ -1,5 +1,6 @@
 import time
 import sys
+import random
 import os
 import argparse
 import fcntl
@@ -52,7 +53,7 @@ def fstrim_mount(mount_point, minkb):
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             offset += step_bytes
             if offset < total_bytes:
-                time.sleep(0.2)
+                time.sleep(random.uniform(0.1, 0.5))
 
 def main():
     parser = argparse.ArgumentParser(
@@ -120,7 +121,7 @@ def main():
                 lock_handle.close()
                 os.execv(sys.executable, [sys.executable] + sys.argv)
 
-            time.sleep(args.interval)
+            time.sleep(random.randint(args.interval, 2 * args.interval))
             start_time = time.time()
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
