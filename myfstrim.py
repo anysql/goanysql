@@ -28,6 +28,32 @@ def acquire_runlock(lock_path="/tmp/myfstrim.lock"):
     lock_file.close()
     return None
 
+def get_nvme_mounts():
+    nvme_mounts = []
+    with open("/proc/mounts", "r", encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            device, mount_point, fstype = parts[0], parts[1], parts[2]
+            if device.startswith("/dev/nvme") and fstype == "xfs":
+                # Decode escaped characters (e.g., spaces represented as \040)
+                mount_point = mount_point.encode("utf-8").decode("unicode_escape")
+                nvme_mounts.append(mount_point)
+    return nvme_mounts
+
+def fstrim_mount(mount_point, minkb):
+    if os.path.ismount(mount_point):
+        # Calculate total filesystem size in bytes
+        stat = os.statvfs(mount_point)
+        total_bytes = stat.f_blocks * stat.f_frsize
+        step_bytes = 100 * (1024 ** 3)  # 500 GiB in bytes
+        offset = 0
+        while offset < total_bytes:
+            cmd = ["ionice", "-c", "3", "fstrim", "--quiet-unsupported", "-m", str(minkb), "-o", str(offset), "-l", str(step_bytes), mount_point]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            offset += step_bytes
+            if offset < total_bytes:
+                time.sleep(0.1)
+
 def main():
     parser = argparse.ArgumentParser(
         description="FSTrim Command Line Arguments."
@@ -93,11 +119,8 @@ def main():
                 sys.stderr.flush()
                 lock_handle.close()
                 os.execv(sys.executable, [sys.executable] + sys.argv)
-            elapsed_time = time.time() - start_time
-            if elapsed_time < args.interval/5.0:
-                time.sleep(args.interval - elapsed_time)
-            else:
-                time.sleep(args.interval)
+
+            time.sleep(args.interval)
             start_time = time.time()
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -109,27 +132,28 @@ def main():
                 continue
 
             runcmd_time = time.time()
+            nvme_mounts = get_nvme_mounts()
             if runcmd_time - fstrim_time < 24 * 3600:
-                try:
-                    subprocess.run(["ionice", "-c", "3", "fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "1024K"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-                    elapsed_time = round(time.time() - runcmd_time, 3)
-                    print(f"{timestamp} fast fstrim done in {elapsed_time} seconds")
-                except subprocess.CalledProcessError as e:
-                    print(f"{timestamp} fast fstrim failed: {e}")
-                except FileNotFoundError as e:
-                    print(f"{timestamp} fast fstrim failed: {e}")
+                for path in get_nvme_mounts():
+                    try:
+                        fstrim_mount(path, 1024 * 1024)
+                        elapsed_time = round(time.time() - runcmd_time, 3)
+                        print(f"{timestamp} fast fstrim {path} done in {elapsed_time} seconds")
+                    except subprocess.CalledProcessError as e:
+                        print(f"{timestamp} fast fstrim {path} failed: {e}")
+                    except FileNotFoundError as e:
+                        print(f"{timestamp} fast fstrim {path} failed: {e}")
             else:
-                try:
-                    subprocess.run(["ionice", "-c", "3", "fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "256K"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-                    fstrim_time = runcmd_time
-                    elapsed_time = round(time.time() - runcmd_time, 3)
-                    print(f"{timestamp} full fstrim done in {elapsed_time} seconds")
-                except subprocess.CalledProcessError as e:
-                    print(f"{timestamp} full fstrim failed: {e}")
-                except FileNotFoundError as e:
-                    print(f"{timestamp} full fstrim failed: {e}")
+                for path in get_nvme_mounts():
+                    try:
+                        fstrim_mount(path, 256 * 1024)
+                        fstrim_time = runcmd_time
+                        elapsed_time = round(time.time() - runcmd_time, 3)
+                        print(f"{timestamp} full fstrim {path} done in {elapsed_time} seconds")
+                    except subprocess.CalledProcessError as e:
+                        print(f"{timestamp} full fstrim {path} failed: {e}")
+                    except FileNotFoundError as e:
+                        print(f"{timestamp} full fstrim {path} failed: {e}")
 
     except KeyboardInterrupt:
         pass
