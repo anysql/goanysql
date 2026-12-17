@@ -109,9 +109,9 @@ def main():
                 continue
 
             runcmd_time = time.time()
-            if runcmd_time - fstrim_time <= 24 * 3600:
+            if runcmd_time - fstrim_time < 24 * 3600:
                 try:
-                    subprocess.run(["fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "1024K"],
+                    subprocess.run(["ionice", "-c", "3", "fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "1024K"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
                     elapsed_time = round(time.time() - runcmd_time, 3)
                     print(f"{timestamp} fast fstrim done in {elapsed_time} seconds")
@@ -119,11 +119,9 @@ def main():
                     print(f"{timestamp} fast fstrim failed: {e}")
                 except FileNotFoundError as e:
                     print(f"{timestamp} fast fstrim failed: {e}")
-
-            runcmd_time = time.time()
-            if runcmd_time - fstrim_time > 24 * 3600:
+            else:
                 try:
-                    subprocess.run(["fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "64K"],
+                    subprocess.run(["ionice", "-c", "3", "fstrim", "--listed-in", "/etc/fstab:/proc/self/mountinfo", "--quiet-unsupported", "-m", "256K"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
                     fstrim_time = runcmd_time
                     elapsed_time = round(time.time() - runcmd_time, 3)
