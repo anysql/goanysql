@@ -52,7 +52,7 @@ def fstrim_mount(mount_point, minkb):
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             offset += step_bytes
             if offset < total_bytes:
-                time.sleep(0.1)
+                time.sleep(0.2)
 
 def main():
     parser = argparse.ArgumentParser(
@@ -62,8 +62,8 @@ def main():
     parser.add_argument(
         "-i", "--interval",
         type=int,
-        default=600,
-        help="Interval in seconds (default: 600)"
+        default=1800,
+        help="Interval in seconds (default: 1800)"
     )
 
     parser.add_argument(
