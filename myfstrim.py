@@ -53,7 +53,7 @@ def fstrim_mount(mount_point, minkb):
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             offset += step_bytes
             if offset < total_bytes:
-                time.sleep(random.uniform(0.1, 0.5))
+                time.sleep(random.uniform(0.25, 0.75))
 
 def main():
     parser = argparse.ArgumentParser(
@@ -63,8 +63,8 @@ def main():
     parser.add_argument(
         "-i", "--interval",
         type=int,
-        default=1800,
-        help="Interval in seconds (default: 1800)"
+        default=28800,
+        help="Interval in seconds (default: 28800)"
     )
 
     parser.add_argument(
@@ -100,8 +100,8 @@ def main():
     if hasattr(signal, 'SIGHUP'):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
-    if args.interval < 60:
-        args.interval = 60
+    if args.interval < 600:
+        args.interval = 600
 
     start_time = time.time()
     fstrim_time = time.time()
@@ -121,7 +121,7 @@ def main():
                 lock_handle.close()
                 os.execv(sys.executable, [sys.executable] + sys.argv)
 
-            time.sleep(random.randint(args.interval, 2 * args.interval))
+            time.sleep(random.randint(args.interval, int(1.2 * args.interval)))
             start_time = time.time()
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -134,7 +134,7 @@ def main():
 
             runcmd_time = time.time()
             nvme_mounts = get_nvme_mounts()
-            if runcmd_time - fstrim_time < 24 * 3600:
+            if runcmd_time - fstrim_time < 7 * 24 * 3600:
                 for path in get_nvme_mounts():
                     try:
                         fstrim_mount(path, 1024 * 1024)
