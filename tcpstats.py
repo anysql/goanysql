@@ -725,9 +725,9 @@ def main():
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
 
     proc_files = {
@@ -867,8 +867,8 @@ def main():
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
-                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Rtm", "Wrt", "Wtm", "RX‰", "Rmem", "TX‰",
-                    "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
+                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Rds", "Rtm", "Wts", "Wtm", "RX‰", "Rmem",
+                    "TX‰", "Wmem", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
                     "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
                 ))
                 print("-" * 212)
@@ -949,6 +949,7 @@ def main():
                 get_color_pct(10, 100, int(arp_table_full/elapsed_time), get_val3_ptr(int(arp_table_full/elapsed_time)).rjust(3, ' ')), 
                 get_color_pct(100, 1000, int((rtcache_in_slow + rtcache_out_slow)/elapsed_time), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)).rjust(3, ' ')),
                 sensor_abnormal_cnt,
+                get_val3_ptr(int(nvme_read_iops/elapsed_time)),
                 get_color_pct(10, 100, 10 * nvme_read_latency, get_val3_ptr(int(10 * nvme_read_latency)).rjust(3, ' ')),
                 get_val3_ptr(int(nvme_write_iops/elapsed_time)),
                 get_color_pct(100, 1000, 10 * nvme_write_latency, get_val3_ptr(int(10 * nvme_write_latency)).rjust(3, ' ')),
@@ -956,7 +957,7 @@ def main():
                 get_color_pct(2097152, 20971520, sock_recv_buf, get_byte_ptr(sock_recv_buf).rjust(4, ' ')),
                 get_color_pct(10, 100, int(1000 * non_zero_send / (total_tcp_conns + 1)), get_val3_ptr(int(1000 * non_zero_send / (total_tcp_conns + 1))).rjust(3, ' ')),
                 get_color_pct(20971520, 209715200, sock_send_buf, get_byte_ptr(sock_send_buf).rjust(4, ' ')),
-                get_val3_ptr(time_wait_conns), get_val4_ptr(total_tcp_conns),
+                get_val4_ptr(total_tcp_conns),
                 get_jiltertime(trans_wait_time, cpuhz), get_jiltertime(trans_wait_maxt, cpuhz), get_jiltertime(probe_wait_time, cpuhz),
                 get_val4_ptr(int(out_delta/elapsed_time)), get_byte_ptr(int(nic_tx_byte/elapsed_time)),
                 get_val4_ptr(int(in_delta/elapsed_time)), get_byte_ptr(int(nic_rx_byte/elapsed_time)),
