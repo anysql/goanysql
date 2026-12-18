@@ -35,7 +35,7 @@ def get_nvme_mounts():
         for line in f:
             parts = line.split()
             device, mount_point, fstype = parts[0], parts[1], parts[2]
-            if device.startswith("/dev/nvme") and fstype == "xfs":
+            if device.startswith("/dev/nvme") and fstype in ["xfs", "ext4"]:
                 # Decode escaped characters (e.g., spaces represented as \040)
                 mount_point = mount_point.encode("utf-8").decode("unicode_escape")
                 nvme_mounts.append(mount_point)
@@ -121,7 +121,12 @@ def main():
                 lock_handle.close()
                 os.execv(sys.executable, [sys.executable] + sys.argv)
 
-            time.sleep(random.randint(args.interval, int(1.2 * args.interval)))
+            start_time = time.time()
+            wait_time = random.randint(args.interval, int(1.2 * args.interval))
+            while time.time() - start_time < wait_time:
+                time.sleep(10)
+                if stop_file_path.is_file():
+                    break
             start_time = time.time()
 
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
