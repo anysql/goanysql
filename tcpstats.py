@@ -725,9 +725,9 @@ def main():
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>3} {:>2} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>3} {:>2d} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>3} {:>4} | "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
 
     proc_files = {
@@ -828,16 +828,20 @@ def main():
 
             nvme_read_latency = 0.0
             nvme_write_latency = 0.0
+            nvme_read_iops = 0
+            nvme_write_iops = 0
             for dev, (r, r_ms, w, w_ms) in curr_nvme.items():
                 if dev not in prev_nvme:
                     continue
                 pr, pr_ms, pw, pw_ms = prev_nvme[dev]
                 dr, dr_ms = r - pr, r_ms - pr_ms
-                if dr > 1000:
+                if dr > 100:
                     nvme_read_latency = max(nvme_read_latency, dr_ms / dr)
+                    nvme_read_iops += dr
                 dw, dw_ms = w - pw, w_ms - pw_ms
-                if dw > 100:
+                if dw > 10:
                     nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
+                    nvme_write_iops += dw
 
             all_cpu_idle = 0
             all_cpu_iowait = 0
@@ -863,7 +867,7 @@ def main():
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
-                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Acp", "Arp", "Rou", "SS", "Rtm", "Wtm", "RX‰", "Rmem", "TX‰",
+                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Rtm", "Wrt", "Wtm", "RX‰", "Rmem", "TX‰",
                     "Wmem", "TW", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
                     "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
                 ))
@@ -942,11 +946,11 @@ def main():
                 numa_node_traffic, 
                 get_color_free(10, 50, min_free_pct, get_val3_ptr(min_free_pct).rjust(2, ' ')),
                 get_color_pct(50, 500, time_squeeze/elapsed_time, get_val3_ptr(time_squeeze).rjust(3, ' ')),
-                get_val3_ptr(int(passive_opens/elapsed_time)),
                 get_color_pct(10, 100, int(arp_table_full/elapsed_time), get_val3_ptr(int(arp_table_full/elapsed_time)).rjust(3, ' ')), 
                 get_color_pct(100, 1000, int((rtcache_in_slow + rtcache_out_slow)/elapsed_time), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)).rjust(3, ' ')),
                 sensor_abnormal_cnt,
                 get_color_pct(10, 100, 10 * nvme_read_latency, get_val3_ptr(int(10 * nvme_read_latency)).rjust(3, ' ')),
+                get_val3_ptr(int(nvme_write_iops/elapsed_time)),
                 get_color_pct(100, 1000, 10 * nvme_write_latency, get_val3_ptr(int(10 * nvme_write_latency)).rjust(3, ' ')),
                 get_color_pct(10, 100, int(1000 * non_zero_recv / (total_tcp_conns + 1)), get_val3_ptr(int(1000 * non_zero_recv / (total_tcp_conns + 1))).rjust(3, ' ')), 
                 get_color_pct(2097152, 20971520, sock_recv_buf, get_byte_ptr(sock_recv_buf).rjust(4, ' ')),
