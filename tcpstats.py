@@ -725,10 +725,10 @@ def main():
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} | "
-                 "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} | "
-                 "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>4} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>4} {:>4} | {:>3} {:>3}")
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} | {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
+                 "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3}")
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} | {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
+                 "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3}")
 
     proc_files = {
         'IPv4 TCP': '/proc/net/tcp',
@@ -868,10 +868,10 @@ def main():
             if rows % 20 == 0:
                 print(header_fmt.format(
                     timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Rds", "Rtm", "Wts", "Wtm", "RX‰", "Rmem",
-                    "TX‰", "Wmem", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Retr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
-                    "NDp", "Err", "Pct‱", "OfoR", "Pct‱", "Zro", "Wnt"
+                    "TX‰", "Wmem", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Rtr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
+                    "NDp", "Err", "Pct‱", "Ofo", "Pct‱", "Zro", "Wnt"
                 ))
-                print("-" * 212)
+                print("-" * 208)
             rows = rows + 1
 
             if not perf_fds:
@@ -961,12 +961,12 @@ def main():
                 get_jiltertime(trans_wait_time, cpuhz), get_jiltertime(trans_wait_maxt, cpuhz), get_jiltertime(probe_wait_time, cpuhz),
                 get_val4_ptr(int(out_delta/elapsed_time)), get_byte_ptr(int(nic_tx_byte/elapsed_time)),
                 get_val4_ptr(int(in_delta/elapsed_time)), get_byte_ptr(int(nic_rx_byte/elapsed_time)),
-                get_val4_ptr(int(total_retransm/elapsed_time)), get_pct_str(total_retransm, total_retransm + orig_datasent),
+                get_val3_ptr(int(total_retransm/elapsed_time)), get_pct_str(total_retransm, total_retransm + orig_datasent),
                 get_val3_ptr(int(total_retransfail/elapsed_time)), get_pct_str(total_retransfail, out_delta),
                 get_val3_ptr(int((timeouts + loss_probes)/elapsed_time)), get_pct_str(timeouts + loss_probes, out_delta),
                 get_val3_ptr(int(total_indrop/elapsed_time)), get_pct_str(total_indrop, in_delta),
                 get_val3_ptr(int(nic_rx_drop/elapsed_time)), get_val3_ptr(nic_rx_errs), get_pct_str(nic_rx_drop, nic_rx_pkts),
-                get_val4_ptr(int((ofo_queue+sack_reorder)/elapsed_time)), get_pct_str(ofo_queue+sack_reorder, in_delta),
+                get_val3_ptr(int((ofo_queue+sack_reorder)/elapsed_time)), get_pct_str(ofo_queue+sack_reorder, in_delta),
                 get_val3_ptr(int((to_zero_win + from_zero_win)/elapsed_time)),
                 get_val3_ptr(int(want_zero_win/elapsed_time))
             ))
