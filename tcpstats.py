@@ -380,7 +380,10 @@ def get_nvme_stats(devices, phynics):
                     int(fields[3]),  # reads completed
                     int(fields[6]),  # time spent reading (ms)
                     int(fields[7]),  # writes completed
-                    int(fields[10]),  # time spent writing (ms)
+                    int(fields[10]), # time spent writing (ms)
+                    int(fields[5]),  # read 512 sectors
+                    int(fields[9]),  # write 512 sectors
+                    int(fields[11]), # active io requests
                 )
     return stats
 
@@ -725,9 +728,9 @@ def main():
     cpuhz = os.sysconf(os.sysconf_names['SC_CLK_TCK'])
 
     # Formatted explicitly to prevent separate % symbol tracking shift artifacts
-    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} | {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
+    header_fmt = ("{:<13} {:11}| {:>2} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>3} {:>2} | {:>3} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3}")
-    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} | {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
+    row_fmt    = ("{:<13} {:<11}| {:>2} {:>2} {:>2} {:>2d} {:>2} {:>3} {:>3} {:>3} {:>2d} | {:>3} {:>3} {:>3} {:>3} {:>3} | {:>3} {:>4} {:>3} {:>4} {:>4} "
                  "{:>4} {:>4} {:>4} | {:>4} {:>4} {:>4} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3} {:>4} | {:>3} {:>4} {:>3} {:>3}")
 
     proc_files = {
@@ -830,18 +833,25 @@ def main():
             nvme_write_latency = 0.0
             nvme_read_iops = 0
             nvme_write_iops = 0
-            for dev, (r, r_ms, w, w_ms) in curr_nvme.items():
+            nvme_read_sectors = 0
+            nvme_write_sectors = 0
+            nvme_io_active = 0
+            for dev, (r, r_ms, w, w_ms, r_secs, w_secs, ioact) in curr_nvme.items():
                 if dev not in prev_nvme:
                     continue
-                pr, pr_ms, pw, pw_ms = prev_nvme[dev]
-                dr, dr_ms = r - pr, r_ms - pr_ms
+                pr, pr_ms, pw, pw_ms, pr_secs, pw_secs, pioact = prev_nvme[dev]
+                dr, dr_ms, dr_secs = r - pr, r_ms - pr_ms, r_secs - pr_secs
                 if dr > 100:
                     nvme_read_latency = max(nvme_read_latency, dr_ms / dr)
-                    nvme_read_iops += dr
-                dw, dw_ms = w - pw, w_ms - pw_ms
+                    nvme_read_iops = max(nvme_read_iops, dr)
+                    nvme_read_sectors = max(nvme_read_sectors, dr_secs)
+                    nvme_io_active = max(nvme_io_active, ioact)
+                dw, dw_ms, dw_secs = w - pw, w_ms - pw_ms, w_secs - pw_secs
                 if dw > 10:
                     nvme_write_latency = max(nvme_write_latency, dw_ms / dw)
-                    nvme_write_iops += dw
+                    nvme_write_iops = max(nvme_write_iops, dw)
+                    nvme_write_sectors = max(nvme_write_sectors, dw_secs)
+                    nvme_io_active = max(nvme_io_active, ioact)
 
             all_cpu_idle = 0
             all_cpu_iowait = 0
@@ -867,11 +877,11 @@ def main():
             timestamp = time.strftime("%y%m%dT%H%M%S")
             if rows % 20 == 0:
                 print(header_fmt.format(
-                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Rds", "Rtm", "Wts", "Wtm", "RX‰", "Rmem",
-                    "TX‰", "Wmem", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Rtr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱",
-                    "NDp", "Err", "Pct‱", "Ofo", "Pct‱", "Zro", "Wnt"
+                    timestamp, "IP", "ID", "WA", "SI", "NB" if perf_fds else "NF", "MF", "Sqz", "Arp", "Rou", "SS", "Act", "Rds", "Rtm", "Wts", "Wtm", "RX‰", "Rmem",
+                    "TX‰", "Wmem", "Conn", "AckW", "MaxW", "PrbW", "TSeg", "TByt", "RSeg", "RByt", "Rtr", "Pct‱", "Fal", "Pct‱", "TmO", "Pct‱", "KDp", "Pct‱", "NDp",
+                    "Err", "Pct‱", "Ofo", "Pct‱", "Zro", "Wnt"
                 ))
-                print("-" * 208)
+                print("-" * 212)
             rows = rows + 1
 
             if not perf_fds:
@@ -949,9 +959,12 @@ def main():
                 get_color_pct(10, 100, int(arp_table_full/elapsed_time), get_val3_ptr(int(arp_table_full/elapsed_time)).rjust(3, ' ')), 
                 get_color_pct(100, 1000, int((rtcache_in_slow + rtcache_out_slow)/elapsed_time), get_val3_ptr(int((rtcache_in_slow + rtcache_out_slow)/elapsed_time)).rjust(3, ' ')),
                 sensor_abnormal_cnt,
-                get_val3_ptr(int(nvme_read_iops/elapsed_time)),
+                get_val3_ptr(nvme_io_active),
+                get_val3_ptr(int(nvme_read_iops / elapsed_time)),
+                #get_val3_ptr(int((nvme_read_sectors * 512) / (1024 * 1024) / elapsed_time)),
                 get_color_pct(10, 100, 10 * nvme_read_latency, get_val3_ptr(int(10 * nvme_read_latency)).rjust(3, ' ')),
-                get_val3_ptr(int(nvme_write_iops/elapsed_time)),
+                get_val3_ptr(int(nvme_write_iops / elapsed_time)),
+                #get_val3_ptr(int((nvme_write_sectors * 512) / (1024 * 1024) / elapsed_time)),
                 get_color_pct(100, 1000, 10 * nvme_write_latency, get_val3_ptr(int(10 * nvme_write_latency)).rjust(3, ' ')),
                 get_color_pct(10, 100, int(1000 * non_zero_recv / (total_tcp_conns + 1)), get_val3_ptr(int(1000 * non_zero_recv / (total_tcp_conns + 1))).rjust(3, ' ')), 
                 get_color_pct(2097152, 20971520, sock_recv_buf, get_byte_ptr(sock_recv_buf).rjust(4, ' ')),
